@@ -196,7 +196,7 @@ A fork of [SazukinPavel/warband-nx](https://github.com/SazukinPavel/warband-nx),
 - **Black screen on a Switch Lite**: SDL reports a 1920x1080 display in handheld mode too; the game is now told 1280x720 there.
 - **Log**: the log thread asked for a priority the homebrew loader does not allow and never started.
 
-The menu navigation was tested on the PC build with a simulated controller; testing on the console is still under way. B in the town menus looks for the English texts ("Leave", "Go back").
+Tested on the PC build with a simulated controller and in campaign play on a Switch Lite. B in the town menus looks for the English texts ("Leave", "Go back").
 
 ---
 
