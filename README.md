@@ -184,6 +184,22 @@ Warband was never released for any ARM device. Getting it to run, and then to ru
 
 ---
 
+## About this fork
+
+A fork of [SazukinPavel/warband-nx](https://github.com/SazukinPavel/warband-nx), which did the port itself. This one works on playing with a controller, closer to the console versions of Warband.
+
+- **Menus with a highlight** (`runtime/nx/wn_nx_uinav.c`): the d-pad or left stick moves between buttons, sliders, selectors, check boxes and inventory slots, A selects, B goes back. In the inventory X gives or takes, Y puts on or takes off, L / R change the side.
+- **World map**: the left stick moves the pointer, d-pad down opens the bar, ZR speeds time up.
+- **Orders**: d-pad right opens the order list; choose with the d-pad and A.
+- **Layout** `layouts/console.vdf`: buttons after the Xbox One / PS4 versions. Copy it to `switch/warband/controls/` and set `layout=console.vdf` in `switch/warband/controls.txt`.
+- **New settings** in `controls.txt`: `menunav`, `touch`, `gyro`, `gyro_x`, `gyro_y`.
+- **Black screen on a Switch Lite**: SDL reports a 1920x1080 display in handheld mode too; the game is now told 1280x720 there.
+- **Log**: the log thread asked for a priority the homebrew loader does not allow and never started.
+
+The menu navigation was tested on the PC build with a simulated controller; testing on the console is still under way. B in the town menus looks for the English texts ("Leave", "Go back").
+
+---
+
 ## Good to know
 
 - All performance numbers are from handheld mode. Docked mode (TV over HDMI) works as well.

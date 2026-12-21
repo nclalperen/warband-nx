@@ -163,7 +163,7 @@ static void dc_forget(const char *p0) {
     }
     /* open addressing: a freed slot would hide the ones after it; rebuild the table */
     if (dropped) {
-        dlist old[DC_N];
+        static dlist old[DC_N];     /* 32 KB: not on the stack (threads with small stacks open files too); dc_mu is held */
         memcpy(old, dcache, sizeof dcache);
         memset(dcache, 0, sizeof dcache);
         for (int i = 0; i < DC_N; i++) {
@@ -217,6 +217,8 @@ int wnx_fflush(void *fp) {
     }
     return fflush((FILE *)fp);
 }
+/* the tail the 1 s limit above left in the buffer (the log flusher, wn_nx_main.c) */
+void wnx_rgl_log_flush(void) { if (rgl_log_fp) fflush((FILE *)rgl_log_fp); }
 int wnx_mkdir(const char *p, int mode) { dc_forget(p); return mkdir(p, (mode_t)mode); }
 int wnx_rename(const char *a, const char *b) { dc_forget(a); dc_forget(b); return rename(a, b); }
 int wnx_remove(const char *p) { dc_forget(p); return remove(p); }

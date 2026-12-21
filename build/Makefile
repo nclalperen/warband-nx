@@ -16,7 +16,7 @@ PLAT  ?= linux
 ifeq ($(MODE),nxabi)
 PLAT  := linuxnx
 EXTRA_RT := $(OUT)/rt/wn_nx_libc.o $(OUT)/rt/wn_nx_input.o $(OUT)/rt/wn_nx_pad.o $(OUT)/rt/wn_nx_setup.o $(OUT)/rt/wn_nx_launcher.o $(OUT)/rt/wn_nx_quality.o $(OUT)/rt/wn_nx_post.o $(OUT)/rt/wn_nx_glfilter.o $(OUT)/rt/wn_fmod.o $(OUT)/rt/wn_nx_prof.o $(OUT)/rt/wn_nx_bench.o $(OUT)/rt/wn_nx_diag.o $(OUT)/rt/wn_nx_tour.o \
-            $(OUT)/rt/wn_nx_textfocus.o
+            $(OUT)/rt/wn_nx_textfocus.o $(OUT)/rt/wn_nx_uinav.o
 # SDL2 headers (the host has only the runtime library): libsdl2-dev unpacked here
 SDLINC ?= $(HOME)/warband-nx-out/sdl2-x86/usr
 CFLAGS += -I$(SDLINC)/include -I$(SDLINC)/include/x86_64-linux-gnu
@@ -27,7 +27,7 @@ PLAT  := linuxnx
 DKMOCK := $(RT)/../tools/dk/mock
 EXTRA_RT := $(OUT)/rt/wn_nx_libc.o $(OUT)/rt/wn_nx_input.o $(OUT)/rt/wn_nx_pad.o $(OUT)/rt/wn_nx_setup.o $(OUT)/rt/wn_nx_launcher.o $(OUT)/rt/wn_nx_quality.o $(OUT)/rt/wn_nx_post.o $(OUT)/rt/wn_nx_glfilter.o $(OUT)/rt/wn_fmod.o $(OUT)/rt/wn_nx_prof.o $(OUT)/rt/wn_nx_bench.o $(OUT)/rt/wn_nx_diag.o $(OUT)/rt/wn_nx_tour.o \
             $(OUT)/rt/wn_nx_gl.o $(OUT)/rt/wn_nx_gltime.o $(OUT)/rt/dkgl/wn_dkgl.o $(OUT)/rt/dkmock.o $(OUT)/rt/wn_dkmock_glue.o \
-            $(OUT)/rt/wn_nx_textfocus.o
+            $(OUT)/rt/wn_nx_textfocus.o $(OUT)/rt/wn_nx_uinav.o
 SDLINC ?= $(HOME)/warband-nx-out/sdl2-x86/usr
 CFLAGS += -I$(SDLINC)/include -I$(SDLINC)/include/x86_64-linux-gnu -DWN_DKMOCK -DWN_DKGL -DDKGL_MOCK -I$(DKMOCK) \
           -I$(HOME)/warband-nx-out -I$(HOME)/warband-nx-out/glad-inc -I$(RT)/nx

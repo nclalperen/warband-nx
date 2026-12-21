@@ -1719,15 +1719,31 @@ static void cursor_init(const char *dir) {
 void dkgl_set_cursor(int x, int y, int show) { cursor_x = x; cursor_y = y; cursor_on = show; }
 static void bind_target(void);
 static void cursor_draw(void) {
-    if (!cursor_on || !cursor_ok) return;
+    extern int wnx_uinav_rect(float *r) __attribute__((weak));     /* wn_nx_uinav.c: the selected item of a menu */
+    float nr[4];
+    int frame = wnx_uinav_rect && wnx_uinav_rect(nr);
+    if ((!cursor_on && !frame) || !cursor_ok) return;
     static int first = 1;
     if (first) { LOG("cursor shown at %d,%d\n", cursor_x, cursor_y); first = 0; }
-    static float v[32 * 32 * 6 * 5];
+    static float v[(32 * 32 + 4) * 6 * 5];
     int n = 0;
+    if (frame) {
+        float t = win_h / 720.0f * 2.0f, x0 = nr[0] - t, y0 = nr[1] - t, x1 = nr[2] + t, y1 = nr[3] + t;
+        const float s[4][4] = {{x0, y0, x1, y0 + t}, {x0, y1 - t, x1, y1}, {x0, y0, x0 + t, y1}, {x1 - t, y0, x1, y1}};
+        for (int i = 0; i < 4; i++) {
+            const float q[6][2] = {{s[i][0], s[i][1]}, {s[i][2], s[i][1]}, {s[i][2], s[i][3]}, {s[i][0], s[i][1]}, {s[i][2], s[i][3]}, {s[i][0], s[i][3]}};
+            for (int c = 0; c < 6; c++) {
+                float *o = &v[n++ * 5];
+                o[0] = q[c][0] / win_w * 2 - 1; o[1] = 1 - q[c][1] / win_h * 2;
+                o[2] = 0.35f; o[3] = 0.95f; o[4] = 0.30f;
+            }
+        }
+    }
     extern const uint8_t *wnx_cursor_image(int *w, int *h, int *hx, int *hy) __attribute__((weak));
     int iw = 0, ih = 0, hx = 0, hy = 0;
     const uint8_t *img = wnx_cursor_image ? wnx_cursor_image(&iw, &ih, &hx, &hy) : NULL;
-    if (img) {      /* the game's cursor (Textures/cursor.dds): a quad per opaque pixel */
+    if (!cursor_on) {
+    } else if (img) {      /* the game's cursor (Textures/cursor.dds): a quad per opaque pixel */
         float k = (float)win_h / 720.0f;
         for (int y = 0; y < ih; y++)
             for (int x = 0; x < iw; x++) {

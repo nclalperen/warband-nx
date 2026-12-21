@@ -167,6 +167,8 @@ void wnx_input_text(const char *t) {     /* one SDL_TEXTINPUT per character, rig
 }
 void wnx_input_key(int sc, int down) { key((SDL_Scancode)sc, down); }
 int wnx_input_relative(void) { return relative; }
+void wnx_input_cursor(int *x, int *y) { *x = cx; *y = cy; }
+void wnx_input_button(int b, int down) { button((uint8_t)b, down); }
 void wnx_bench_frame(void) __attribute__((weak));
 
 static void test_input(void) {
@@ -216,6 +218,9 @@ static void open_keyboard(void);
 static const pad_io pad_out = {io_key, io_button, wheel, io_mouse, open_keyboard};
 void wnx_controls_setup(void);      /* wn_nx_setup.c: the saved choice (on the Switch already done at the start) */
 extern int wnx_buttons_by_label;
+void wnx_uinav_pad(pad_state *ps, int menu, float dt, uint32_t now) __attribute__((weak));     /* wn_nx_uinav.c */
+int wnx_uinav_hides_cursor(void) __attribute__((weak));
+int wnx_uinav_rect(float *r) __attribute__((weak));
 static void controller(float dt) {
     static int loaded;
     if (!loaded) { loaded = 1; wnx_controls_setup(); }
@@ -255,6 +260,7 @@ static void controller(float dt) {
         prev_rel = relative;
         if (debug) fprintf(stderr, "[wn] input mode: %s\n", relative ? "game" : "ui");
     }
+    if (wnx_uinav_pad) wnx_uinav_pad(&ps, !relative, dt, SDL_GetTicks());
     pad_frame(&pad_out, &ps, !relative, dt, SDL_GetTicks());
 }
 
@@ -298,6 +304,8 @@ static void type_step(void) {
 
 /* once per frame: pending touch clicks, controller state */
 uint64_t wnx_text_focus(void) __attribute__((weak));     /* wn_nx_textfocus.c */
+static void gyro_step(float dt);
+void wnx_uinav_frame(void) __attribute__((weak));
 static void per_frame(void) {
     frame++;
     type_step();
@@ -328,6 +336,8 @@ static void per_frame(void) {
         if (!centred) { int w, h; win_size(&w, &h); move_to(w / 2, h / 2); centred = 1; }
     }
     controller(dt);
+    gyro_step(dt);
+    if (wnx_uinav_frame) wnx_uinav_frame();
     test_input();
     if (wnx_bench_frame) wnx_bench_frame();
 }
@@ -373,19 +383,88 @@ static void translate(const SDL_Event *e) {
 /* SDL turns touches into events only for its focus window (SDL_switchtouch.c returns early without one), and
  * the deko3d build has no SDL window: read the touch screen here (SDL's video init set it up) and tap for every
  * new finger, as SDL_FINGERDOWN would */
+/* controls.txt (wn_nx_setup.c): touch=1 a finger holds the mouse button (drag, sliders, lists, the map), a second
+ * finger is a right click, and in battle a finger turns the view; touch=0 a touch is one click as before.
+ * gyro=<percent> tilting the console aims while ZL or ZR is held (0 = off); gyro_x / gyro_y = -1 turn an axis round. */
+int wnx_touch_drag = 1, wnx_gyro_pct = 100, wnx_gyro_sx = 1, wnx_gyro_sy = 1;
 static void poll_touch_direct(void) {
 #ifdef __SWITCH__
     static HidTouchScreenState old;
+    static int held, held_id, lx, ly, clicking;     /* the first finger: down, its id, where it was, holds the left button */
     HidTouchScreenState now;
     if (SDL_GetKeyboardFocus() || !hidGetTouchScreenStates(&now, 1)) return;
     int w, h;
     win_size(&w, &h);
-    for (int i = 0; i < now.count; i++) {
-        int found = 0;
-        for (int j = 0; j < old.count; j++) if (old.touches[j].finger_id == now.touches[i].finger_id) { found = 1; break; }
-        if (!found) tap((int)now.touches[i].x * w / 1280, (int)now.touches[i].y * h / 720);
+    if (!wnx_touch_drag) {
+        for (int i = 0; i < now.count; i++) {
+            int found = 0;
+            for (int j = 0; j < old.count; j++) if (old.touches[j].finger_id == now.touches[i].finger_id) { found = 1; break; }
+            if (!found) tap((int)now.touches[i].x * w / 1280, (int)now.touches[i].y * h / 720);
+        }
+        old = now;
+        return;
+    }
+    int first = -1;
+    for (int i = 0; i < now.count; i++) if (held && (int)now.touches[i].finger_id == held_id) first = i;
+    if (held && first < 0) {     /* the finger left the screen */
+        held = 0;
+        if (clicking) { clicking = 0; later(2, SDL_BUTTON_LEFT, 0); }
+    }
+    if (!held && now.count > 0 && old.count == 0) {     /* a new first finger */
+        held = 1; held_id = (int)now.touches[0].finger_id; first = 0;
+        lx = (int)now.touches[0].x * w / 1280; ly = (int)now.touches[0].y * h / 720;
+        if (!relative) { move_to(lx, ly); later(1, SDL_BUTTON_LEFT, 1); clicking = 1; }
+    } else if (held) {
+        int x = (int)now.touches[first].x * w / 1280, y = (int)now.touches[first].y * h / 720;
+        if (relative) move_by((x - lx) * 2, (y - ly) * 2);     /* battle: the finger turns the view */
+        else if (x != lx || y != ly) move_to(x, y);
+        lx = x; ly = y;
+        if (!relative && now.count > old.count && now.count >= 2) {     /* a second finger: right click where the first is */
+            if (clicking) { clicking = 0; button(SDL_BUTTON_LEFT, 0); }
+            later(1, SDL_BUTTON_RIGHT, 1);
+            later(3, SDL_BUTTON_RIGHT, 0);
+        }
     }
     old = now;
+#endif
+}
+
+/* gyro aiming: while the game holds the mouse (battle) and ZL or ZR is down, turning the console moves the view.
+ * Left / right is the turn around the vertical (the angular velocity along gravity, so it works however the console
+ * is held), up / down the turn around the console's long axis. */
+static void gyro_step(float dt) {
+#ifdef __SWITCH__
+    static int state;     /* 0 not tried, 1 running, -1 none */
+    static HidSixAxisSensorHandle hnd;
+    static float fx, fy;
+    if (!wnx_gyro_pct) return;
+    if (!state) {
+        state = R_SUCCEEDED(hidGetSixAxisSensorHandles(&hnd, 1, HidNpadIdType_Handheld, HidNpadStyleTag_NpadHandheld)) &&
+                R_SUCCEEDED(hidStartSixAxisSensor(hnd)) ? 1 : -1;
+        fprintf(stderr, "[wn] gyro aiming: %s (%d%%, while ZL or ZR is held)\n", state > 0 ? "on" : "no sensor", wnx_gyro_pct);
+    }
+    if (state < 0) return;
+    if (!relative || !(jbtn[JB_ZL] || jbtn[JB_ZR])) { fx = fy = 0; return; }
+    HidSixAxisSensorState s;
+    if (!hidGetSixAxisSensorStates(hnd, &s, 1)) return;
+    float ax = s.acceleration.x, ay = s.acceleration.y, az = s.acceleration.z;
+    float al = ax * ax + ay * ay + az * az;
+    float yaw, pitch = s.angular_velocity.x;     /* revolutions per second */
+    if (al > 0.25f && al < 2.25f) {
+        float inv = 1.0f / __builtin_sqrtf(al);
+        yaw = (s.angular_velocity.x * ax + s.angular_velocity.y * ay + s.angular_velocity.z * az) * inv;
+    } else yaw = s.angular_velocity.z;
+    const float dead = 0.004f;     /* about 1.5 degrees per second: the sensor's noise at rest */
+    if (yaw > -dead && yaw < dead) yaw = 0;
+    if (pitch > -dead && pitch < dead) pitch = 0;
+    float k = 360.0f * 10.0f * wnx_gyro_pct / 100.0f * dt;     /* 10 pixels of mouse per degree at 100% */
+    fx += yaw * k * (float)wnx_gyro_sx;
+    fy += -pitch * k * (float)wnx_gyro_sy;
+    int ix = (int)fx, iy = (int)fy;
+    fx -= ix; fy -= iy;
+    if (ix || iy) move_by(ix, iy);
+#else
+    (void)dt;
 #endif
 }
 
@@ -528,10 +607,13 @@ static void arrow(float x, float y, float s) {
 void wnx_input_draw_cursor(void) {
 #ifdef WN_DKGL
     extern void dkgl_set_cursor(int, int, int);     /* the deko3d layer blits it onto the frame */
-    dkgl_set_cursor(cx, cy, !relative && cursor_shown);
+    dkgl_set_cursor(cx, cy, !relative && cursor_shown && !(wnx_uinav_hides_cursor && wnx_uinav_hides_cursor()));
     return;
 #endif
-    if (relative || !cursor_shown) return;
+    float nr[4];
+    int nav_hide = wnx_uinav_hides_cursor && wnx_uinav_hides_cursor(), nav_rect = wnx_uinav_rect && wnx_uinav_rect(nr);
+    if (relative) nav_hide = 1;
+    if ((nav_hide && !nav_rect) || (!nav_hide && !cursor_shown)) return;
     if (!gl_state) gl_load();
     if (gl_state < 0) return;
     int w, h, prog = 0, fb = 0, tex = 0, vp[4];
@@ -557,7 +639,16 @@ void wnx_input_draw_cursor(void) {
     int iw, ih, hx, hy;
     const uint8_t *img = wnx_cursor_image(&iw, &ih, &hx, &hy);
     gl.Begin(GL_TRIANGLES);
-    if (img) {      /* the game's cursor, a quad per opaque pixel */
+    if (nav_rect) {     /* the frame around the selected item */
+        float t = h / 720.0f * 2.0f, x0 = nr[0] - t, y0 = nr[1] - t, x1 = nr[2] + t, y1 = nr[3] + t;
+        const float q[4][4] = {{x0, y0, x1, y0 + t}, {x0, y1 - t, x1, y1}, {x0, y0, x0 + t, y1}, {x1 - t, y0, x1, y1}};
+        gl.Color3f(0.35f, 0.95f, 0.30f);
+        for (int i = 0; i < 4; i++) {
+            gl.Vertex2f(q[i][0], q[i][1]); gl.Vertex2f(q[i][2], q[i][1]); gl.Vertex2f(q[i][2], q[i][3]);
+            gl.Vertex2f(q[i][0], q[i][1]); gl.Vertex2f(q[i][2], q[i][3]); gl.Vertex2f(q[i][0], q[i][3]);
+        }
+    }
+    if (nav_hide) { } else if (img) {      /* the game's cursor, a quad per opaque pixel */
         float k = h / 720.0f;
         for (int y = 0; y < ih; y++)
             for (int x = 0; x < iw; x++) {

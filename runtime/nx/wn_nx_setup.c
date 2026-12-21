@@ -31,6 +31,8 @@ static void paths(void) {
     snprintf(vdf_path, sizeof vdf_path, "%scontrols.vdf", dir_path);
 }
 
+extern int wnx_nav_on;     /* wn_nx_uinav.c */
+extern int wnx_touch_drag, wnx_gyro_pct, wnx_gyro_sx, wnx_gyro_sy;      /* wn_nx_input.c */
 static void read_cfg(void) {
     FILE *f = fopen(cfg_path, "r");
     if (!f) return;
@@ -46,6 +48,11 @@ static void read_cfg(void) {
         else if (!strncmp(l, "texsmooth=", 10)) ts = atoi(l + 10);
         else if (!strncmp(l, "gfx=", 4)) gfx = atoi(l + 4);
         else if (!strncmp(l, "hd=", 3)) hd_tex = atoi(l + 3) != 0;
+        else if (!strncmp(l, "menunav=", 8)) wnx_nav_on = atoi(l + 8) != 0;
+        else if (!strncmp(l, "touch=", 6)) wnx_touch_drag = atoi(l + 6) != 0;
+        else if (!strncmp(l, "gyro=", 5)) wnx_gyro_pct = atoi(l + 5);
+        else if (!strncmp(l, "gyro_x=", 7)) wnx_gyro_sx = atoi(l + 7) < 0 ? -1 : 1;
+        else if (!strncmp(l, "gyro_y=", 7)) wnx_gyro_sy = atoi(l + 7) < 0 ? -1 : 1;
         else if (!strncmp(l, "lcombo=", 7)) lcombo = atoi(l + 7) != 0;     /* rc5: L combos on / off */
         else if (!strncmp(l, "combos=", 7) || !strncmp(l, "combo=", 6)) {     /* combo=l+up,battle,key_press 1 */
             if (!list) { list = 1; pad_combo_clear(); }
@@ -65,7 +72,7 @@ static void read_cfg(void) {
 static void write_cfg(void) {
     FILE *f = fopen(cfg_path, "w");
     if (!f) return;
-    fprintf(f, "layout=%s\nbuttons=%s\nmouse=%d\naa=%d\ntexsmooth=%d\ngfx=2\nhd=%d\ncombos=%d\n", layout, wnx_buttons_by_label ? "label" : "position", mouse_pct, aa_mode, tex_smooth, hd_tex, pad_combo_count());
+    fprintf(f, "layout=%s\nbuttons=%s\nmouse=%d\naa=%d\ntexsmooth=%d\ngfx=2\nhd=%d\nmenunav=%d\ntouch=%d\ngyro=%d\ngyro_x=%d\ngyro_y=%d\ncombos=%d\n", layout, wnx_buttons_by_label ? "label" : "position", mouse_pct, aa_mode, tex_smooth, hd_tex, wnx_nav_on, wnx_touch_drag, wnx_gyro_pct, wnx_gyro_sx, wnx_gyro_sy, pad_combo_count());
     for (int i = 0, m, b, w; i < pad_combo_count(); i++) {
         const char *act;
         pad_combo_get(i, &m, &b, &w, &act);

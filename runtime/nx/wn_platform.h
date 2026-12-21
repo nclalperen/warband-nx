@@ -82,6 +82,8 @@
 #define WN_SYM_SDL_ShowCursor "wnx_SDL_ShowCursor"
 /* the GL context: Mesa through SDL, or the deko3d layer (WN_DKGL, wn_nx_main.c) */
 #define WN_SYM_SDL_CreateWindow "wnx_SDL_CreateWindow"
+/* the display size the game sees: 1280x720 in handheld (Switch Lite fix, wn_nx_main.c) */
+#define WN_SYM_SDL_GetDisplayBounds "wnx_SDL_GetDisplayBounds"
 #define WN_SYM_SDL_DestroyWindow "wnx_SDL_DestroyWindow"
 #define WN_SYM_SDL_GL_CreateContext "wnx_SDL_GL_CreateContext"
 #define WN_SYM_SDL_GL_DeleteContext "wnx_SDL_GL_DeleteContext"

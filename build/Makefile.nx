@@ -30,7 +30,7 @@ GENSRC := $(sort $(wildcard $(GEN)/*.c))
 GENXX  := $(sort $(wildcard $(GEN)/*.cc))
 GENOBJ := $(patsubst $(GEN)/%.c,$(GENOUT)/%.o,$(GENSRC)) $(patsubst $(GEN)/%.cc,$(GENOUT)/%.o,$(GENXX))
 RTOBJ  := $(OUT)/rt/wn_eh.o $(OUT)/rt/wn_fstream_x86.o $(OUT)/rt/wn_main.o $(OUT)/rt/wn_shims.o $(OUT)/rt/wn_native.o $(OUT)/rt/wn_native_sort.o $(OUT)/rt/wn_split.o $(OUT)/rt/wn_nx_main.o $(OUT)/rt/wn_nx_libc.o \
-          $(OUT)/rt/wn_nx_stubs.o $(OUT)/rt/wn_nx_input.o $(OUT)/rt/wn_nx_pad.o $(OUT)/rt/wn_nx_setup.o $(OUT)/rt/wn_nx_launcher.o $(OUT)/rt/wn_nx_quality.o $(OUT)/rt/wn_nx_post.o $(OUT)/rt/wn_nx_glfilter.o $(OUT)/rt/wn_fmod.o $(OUT)/rt/wn_nx_prof.o $(OUT)/rt/wn_nx_bench.o $(OUT)/rt/wn_nx_shcache.o $(OUT)/rt/wn_nx_gltime.o $(OUT)/rt/wn_nx_gl.o $(OUT)/rt/wn_thunk_aarch64.o $(OUT)/rt/wn_nx_textfocus.o $(OUT)/rt/wn_nx_iotime.o $(OUT)/rt/wn_nx_filecache.o $(OUT)/rt/wn_nx_pack.o
+          $(OUT)/rt/wn_nx_stubs.o $(OUT)/rt/wn_nx_input.o $(OUT)/rt/wn_nx_pad.o $(OUT)/rt/wn_nx_setup.o $(OUT)/rt/wn_nx_launcher.o $(OUT)/rt/wn_nx_quality.o $(OUT)/rt/wn_nx_post.o $(OUT)/rt/wn_nx_glfilter.o $(OUT)/rt/wn_fmod.o $(OUT)/rt/wn_nx_prof.o $(OUT)/rt/wn_nx_bench.o $(OUT)/rt/wn_nx_shcache.o $(OUT)/rt/wn_nx_gltime.o $(OUT)/rt/wn_nx_gl.o $(OUT)/rt/wn_thunk_aarch64.o $(OUT)/rt/wn_nx_textfocus.o $(OUT)/rt/wn_nx_uinav.o $(OUT)/rt/wn_nx_iotime.o $(OUT)/rt/wn_nx_filecache.o $(OUT)/rt/wn_nx_pack.o
 
 # the render records' stable sort natively (runtime/wn_native_sort.c)
 LDFLAGS += -Wl,--wrap=f_e35690

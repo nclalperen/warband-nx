@@ -18,7 +18,15 @@ FILE *wnx_stdout, *wnx_stdin;
 
 static void log_flusher(void *p) {
     (void)p;
-    for (;;) { svcSleepThread(1000000000ull); fflush(stderr); }
+    extern void wnx_rgl_log_flush(void) __attribute__((weak));
+    for (;;) {
+        svcSleepThread(1000000000ull);
+        fflush(stderr);
+#ifndef WN_FINAL
+        fsync(fileno(stderr));
+#endif
+        if (wnx_rgl_log_flush) wnx_rgl_log_flush();
+    }
 }
 void wnx_log_open(void) {
 #ifdef WN_DKGL      /* a log of its own: a run of the Mesa build after it would overwrite wn_log.txt */
@@ -33,9 +41,12 @@ void wnx_log_open(void) {
      * line was a card write inside a frame (the [wn] statistics every few seconds on the logic thread). The exit,
      * the watchdog and the crash handler flush it (wnx_exit_process, __libnx_exception_handler). */
     static char logbuf[64 << 10];
-    setvbuf(stderr, logbuf, _IOFBF, sizeof logbuf);
     static Thread flusher;
-    if (R_SUCCEEDED(threadCreate(&flusher, log_flusher, NULL, NULL, 0x4000, 0x3f, -2))) threadStart(&flusher);
+    /* 0x3f is outside what hbloader's NPDM allows (28..59): that thread was never created */
+    Result frc = threadCreate(&flusher, log_flusher, NULL, NULL, 0x8000, 0x3b, 2);
+    if (R_SUCCEEDED(frc)) frc = threadStart(&flusher);
+    setvbuf(stderr, logbuf, R_SUCCEEDED(frc) ? _IOFBF : _IOLBF, sizeof logbuf);
+    if (R_FAILED(frc)) fprintf(stderr, "[wn] log flusher: %#x, the log is written line by line\n", (unsigned)frc);
 }
 
 /* quit with other threads still running: logs to the card, then the kernel ends every thread at once */
@@ -124,6 +135,18 @@ int main(int argc, char **argv) {
 #include <SDL2/SDL.h>
 void wnx_prof_swap(SDL_Window *w);
 void wnx_SDL_GL_SwapWindow(SDL_Window *w) { wnx_prof_swap(w); }
+/* SDL on the Switch reports a 1920x1080 display also in handheld mode (seen on a Switch Lite), so the game made a
+ * 1080p window and the deko3d build stayed on a black screen. In handheld the game is told 1280x720, the size
+ * every handheld measurement of the port was made at; docked is unchanged. */
+int wnx_SDL_GetDisplayBounds(int i, SDL_Rect *r) {
+    int ret = SDL_GetDisplayBounds(i, r);
+    { extern void wnx_hang_watch_start(void) __attribute__((weak)); if (wnx_hang_watch_start) wnx_hang_watch_start(); }
+    if (ret == 0 && r && appletGetOperationMode() == AppletOperationMode_Handheld && (r->w > 1280 || r->h > 720)) {
+        fprintf(stderr, "[wn] display bounds %dx%d in handheld: using 1280x720\n", r->w, r->h);
+        r->w = 1280; r->h = 720;
+    }
+    return ret;
+}
 
 /* the GL context: Mesa through SDL, or the deko3d layer, which presents to the default window itself */
 #ifdef WN_DKGL

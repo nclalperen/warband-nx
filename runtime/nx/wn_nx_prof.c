@@ -213,6 +213,95 @@ void wnx_prof_swap(SDL_Window *w) {
     }
 }
 
+/* ---------------------------------------------------------------- hang reporter (diagnostic builds only)
+ * Started when the game creates its window (wn_nx_main.c). When no frame has been swapped for 25 s (10 s once frames
+ * came), it pauses each registered thread and the main thread a few times, logs pc, lr and the frame-record chain
+ * (absolute addresses; the anchor is wnx_sample_begin) and the thread's CPU time, then lets them run again. */
+#if defined(__SWITCH__) && !defined(WN_FINAL)
+void wnx_sample_begin(int diag);
+static Handle hw_main;
+static uint64_t hw_t0;
+static Thread hw_thread;
+static char hw_buf[64 << 10];
+static int hw_len;
+#define HWP(...) do { if (hw_len < (int)sizeof hw_buf - 512) hw_len += snprintf(hw_buf + hw_len, sizeof hw_buf - hw_len, __VA_ARGS__); } while (0)
+static void hw_flush(void) {     /* a file of its own: stderr's lock may be held by the stuck thread */
+    FILE *f = fopen("sdmc:/switch/warband/wn_hang.txt", "a");
+    if (f) { fwrite(hw_buf, 1, hw_len, f); fclose(f); }
+    hw_len = 0;
+}
+static void hang_one(const char *name, Handle h, double cpu) {
+    if (!h || h == hw_thread.handle) return;
+    if (R_FAILED(svcSetThreadActivity(h, ThreadActivity_Paused))) { HWP("%-15s cpu %8ld ms (cannot pause)\n", name, (long)cpu); return; }
+    ThreadContext c;
+    if (R_FAILED(svcGetThreadContext3(&c, h))) { svcSetThreadActivity(h, ThreadActivity_Runnable); HWP("%-15s no context\n", name); return; }
+    uint64_t ret[16]; int n = 0;
+    MemoryInfo mi; u32 pi;
+    uint64_t fp = c.fp, lo = c.sp, hi = 0;
+    if (R_SUCCEEDED(svcQueryMemory(&mi, &pi, c.sp)) && mi.perm & Perm_R) hi = mi.addr + mi.size;
+    while (n < 16 && fp >= lo && fp + 16 <= hi && !(fp & 15)) {
+        const uint64_t *r = (const uint64_t *)(uintptr_t)fp;
+        uint64_t next = r[0], rv = r[1];
+        if (!rv) break;
+        ret[n++] = rv;
+        if (next <= fp) break;
+        fp = next;
+    }
+    svcSetThreadActivity(h, ThreadActivity_Runnable);
+    HWP("%-15s cpu %8ld ms pc %#llx lr %#llx ret", name, (long)cpu, (unsigned long long)c.pc.x, (unsigned long long)c.lr);
+    for (int i = 0; i < n; i++) HWP(" %#llx", (unsigned long long)ret[i]);
+    HWP("\n");
+}
+static double hw_handle_ms(Handle h) {
+    u64 v = 0;
+    if (R_FAILED(svcGetInfo(&v, InfoType_ThreadTickCount, h, UINT64_MAX)) &&
+        R_FAILED(svcGetInfo(&v, InfoType_ThreadTickCountDeprecated, h, UINT64_MAX))) return 0;
+    return tick_ms(v);
+}
+static void hang_watch(void *arg) {
+    (void)arg;
+    int reports = 0, beat = 0;
+    for (;;) {
+        svcSleepThread(1000000000ull);
+        uint64_t ref = last_swap ? last_swap : hw_t0;
+        double idle = tick_ms(now_ticks() - ref);
+        if (++beat % 5 == 0) {      /* heartbeat: CPU time of every thread */
+            HWP("beat %ld s since start, idle %ld s, frames %s | main %ld", (long)(tick_ms(now_ticks() - hw_t0) / 1000.0), (long)(idle / 1000.0), last_swap ? "yes" : "none", (long)hw_handle_ms(hw_main));
+            for (int i = 0; i < nth; i++) HWP(" | %s %ld", th[i].name, (long)thread_ms(i));
+            HWP("\n");
+            hw_flush();
+            if (ftrylockfile(stderr) == 0) { fflush(stderr); funlockfile(stderr); }
+        }
+        if (idle < (last_swap ? 10000.0 : 20000.0)) continue;
+        if (reports >= 4) continue;
+        reports++;
+        HWP("report %d: no frame for %ld s, anchor wnx_sample_begin %p, %d threads\n", reports, (long)(idle / 1000.0), (void *)&wnx_sample_begin, nth);
+        for (int r = 0; r < 4; r++) {
+            HWP("sample %d\n", r);
+            hang_one("main", hw_main, hw_handle_ms(hw_main));
+            for (int i = 0; i < nth; i++) hang_one(th[i].name, th[i].h, thread_ms(i));
+            svcSleepThread(300000000ull);
+        }
+        hw_flush();
+        svcSleepThread(10000000000ull);
+    }
+}
+void wnx_hang_watch_start(void) {
+    static int started;
+    if (started) return;
+    started = 1;
+    hw_main = envGetMainThreadHandle();
+    hw_t0 = now_ticks();
+    HWP("---- reporter on (main thread handle %#x)\n", (unsigned)hw_main);
+    hw_flush();
+    /* core 1 (the render thread's, idle before the first frame), above the game's priority */
+    Result rc = threadCreate(&hw_thread, hang_watch, NULL, NULL, 0x10000, 0x1c, 1);
+    if (R_SUCCEEDED(rc)) rc = threadStart(&hw_thread);
+    if (R_FAILED(rc)) { HWP("reporter thread: %#x\n", (unsigned)rc); hw_flush(); }
+    fprintf(stderr, "[hang] reporter on (main thread handle %#x)\n", (unsigned)hw_main);
+}
+#endif
+
 /* ---------------------------------------------------------------- sampling profiler (Switch)
  * The benchmark (wn_nx_bench.c) runs it in its diagnostic battles (bench_dk.cfg diag=on|both): a thread on core 2 pauses each registered thread of the game (logic, render, the parallel-render
  * and skeleton workers, audio, ...) every ~1 ms in turn (svcSetThreadActivity), reads pc, lr and the frame-record
