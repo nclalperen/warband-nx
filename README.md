@@ -189,7 +189,7 @@ Warband was never released for any ARM device. Getting it to run, and then to ru
 A fork of [SazukinPavel/warband-nx](https://github.com/SazukinPavel/warband-nx), which did the port itself. This one works on playing with a controller, closer to the console versions of Warband.
 
 - **Menus with a highlight** (`runtime/nx/wn_nx_uinav.c`): the d-pad or left stick moves between buttons, sliders, selectors, check boxes and inventory slots, A selects, B goes back. In the inventory X gives or takes, Y puts on or takes off, L / R change the side.
-- **World map**: the left stick moves the pointer, d-pad down opens the bar, ZR speeds time up.
+- **World map**: the left stick moves the pointer (slower over towns and parties) and scrolls the map at the edge of the screen, the right stick turns and zooms, A travels, B goes back to your party, d-pad down or L / R opens the bar, ZR speeds time up.
 - **Orders**: d-pad right opens the order list; choose with the d-pad and A.
 - **Layout** `layouts/console.vdf`: buttons after the Xbox One / PS4 versions. Copy it to `switch/warband/controls/` and set `layout=console.vdf` in `switch/warband/controls.txt`.
 - **New settings** in `controls.txt`: `menunav`, `touch`, `gyro`, `gyro_x`, `gyro_y`.

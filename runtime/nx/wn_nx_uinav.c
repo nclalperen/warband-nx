@@ -368,6 +368,70 @@ static void orders(pad_state *ps, const uint8_t *cur, const uint8_t *hit, float 
     ps->b[PB_UP] = ps->b[PB_DOWN] = ps->b[PB_LEFT] = ps->b[PB_RIGHT] = ps->b[PB_LB] = ps->b[PB_RB] = ps->b[PB_A] = ps->b[PB_B] = 0;
 }
 
+/* ---------------------------------------------------------------- the camera of the world map
+ * Map_window keeps the speeds of its camera: +0x468 / +0x46c over the ground, +0x470 turning, +0x474 distance; the
+ * keys, the wheel and a drag only add to them (get_map_camera_input), update_map_camera moves the camera and slows
+ * the speeds down again (9.8 per second). The sticks add to them the same way, by how far they are pushed.
+ * +0x45c is the angle, +0x464 the distance; in the game +0x748 "the camera follows party +0x744", +0x738 the player's. */
+static float stick(float v, float dead) { float a = fabsf(v); return a <= dead ? 0 : (a > 1 ? 1 : (a - dead) / (1 - dead)) * (v < 0 ? -1.0f : 1.0f); }
+static void addf(uint64_t a, float v) { *(float *)(uintptr_t)a += v; }
+static uint64_t map_cam(uint64_t *game) {
+    uint64_t g = r64((uint64_t)(uintptr_t)S(0x40fde28)), m = screen_obj;
+    if (!g || !m || r32(g + 0x19630)) return 0;
+    float z = rf(m + 0x464);
+    if (!(z > 0.5f && z < 1000.0f)) return 0;
+    *game = g;
+    return m;
+}
+static int homing;     /* on the way back to the player's party */
+static uint64_t party(uint64_t g, uint32_t id) {     /* rglHash_vector<Party> at +0x870 */
+    uint64_t h = g + 0x870;
+    uint32_t i = id % 0x2717;
+    for (int n = 0; n < 1000; n++, i = (i + 0x4f) % 0x2717) if (r32(h + 8ull * i) == id) {
+        int32_t k = (int32_t)r32(h + 8ull * i + 4);
+        uint64_t t = k < 0 ? 0 : r64(h + 0x138d8);
+        uint64_t b = t ? r64(t + 8ull * (uint32_t)(k >> 4)) : 0;
+        return b && r32(b + 0x5e10ull * (uint32_t)(k & 15) + 8) == 1 ? b + 0x5e10ull * (uint32_t)(k & 15) : 0;
+    }
+    return 0;
+}
+static void map_pan(float x, float y, float dt) {     /* x to the right, y away from the viewer, -1..1 */
+    uint64_t g, m = map_cam(&g);
+    if (!m || (!x && !y)) return;
+    float a = -rf(m + 0x45c), si = sinf(a), co = cosf(a), k = (4.0f + rf(m + 0x464)) * 0.9f * dt;
+    homing = 0;
+    addf(m + 0x468, (x * co - y * si) * k);
+    addf(m + 0x46c, (x * si + y * co) * k);
+    *(uint32_t *)(uintptr_t)(g + 0x744) = r32(g + 0x738);
+    *(uint8_t *)(uintptr_t)(g + 0x748) = 0;
+}
+static void map_turn_zoom(float x, float y, float dt) {     /* right turns right, up comes closer */
+    uint64_t g, m = map_cam(&g);
+    if (!m) return;
+    if (fabsf(x) > fabsf(y) * 2.5f) y = 0; else if (fabsf(y) > fabsf(x) * 2.5f) x = 0;     /* one of them at a time, unless both are meant */
+    x = stick(x, 0.2f); y = stick(y, 0.2f);
+    addf(m + 0x470, x * fabsf(x) * 1.5f * dt);
+    addf(m + 0x474, y * fabsf(y) * 1.1f * rf(m + 0x464) * dt);
+}
+static void map_home(void) {     /* back to the player's party */
+    uint64_t g;
+    if (!map_cam(&g)) return;
+    *(uint32_t *)(uintptr_t)(g + 0x744) = r32(g + 0x738);
+    *(uint8_t *)(uintptr_t)(g + 0x748) = 1;
+    homing = 1;
+}
+static void map_homing(float dt) {     /* the game's own way back is slow from far away */
+    uint64_t g, m = homing ? map_cam(&g) : 0, p = m ? party(g, r32(g + 0x738)) : 0;
+    if (!p) { homing = 0; return; }
+    float dx = rf(p + 0x148) - rf(m + 0x43c), dy = rf(p + 0x14c) - rf(m + 0x440), k = 1 - expf(-9.0f * dt);
+    if (dx * dx + dy * dy < 0.25f) { homing = 0; return; }
+    addf(m + 0x43c, dx * k); addf(m + 0x440, dy * k);
+    for (int i = 0; i < 2; i++) { *(float *)(uintptr_t)(m + 0x468 + 4 * i) = 0; *(float *)(uintptr_t)(m + 0x44c + 4 * i) = 0; }
+}
+static int map_hover(void) {     /* the pointer is on a town or a party (0: the ground, 3: tracks) */
+    return r32((uint64_t)(uintptr_t)S(0x19dcd30)) == 1;
+}
+
 void wnx_uinav_pad(pad_state *ps, int menu, float dt, uint32_t now) {
     static uint8_t prev[PB_N];
     uint8_t cur[PB_N], hit[PB_N];
@@ -430,16 +494,24 @@ void wnx_uinav_pad(pad_state *ps, int menu, float dt, uint32_t now) {
         if (hit[PB_RB]) { step = 1; dir = 1; bar = 1; }
         ps->b[PB_LB] = ps->b[PB_RB] = 0;
         static float mx, my; static int moving;
+        if (hit[PB_B]) moving = 0;
         float m = sqrtf(ps->lx * ps->lx + ps->ly * ps->ly);
         if (m > 0.18f) {     /* the left stick: the pointer (back from the bar: from the middle) */
             if (active) { active = 0; sel = 0; mx = W / 2; my = H * 0.45f; moving = 1; }
             else if (!moving) { mx = (float)cx; my = (float)cy; moving = 1; }
-            float t = m > 1 ? 1 : (m - 0.18f) / 0.82f, v = W * (0.08f + 0.62f * t * t) * dt / m;
-            mx += ps->lx * v; my += ps->ly * v;
-            mx = mx < 1 ? 1 : mx > W - 2 ? W - 2 : mx; my = my < 1 ? 1 : my > H - 2 ? H - 2 : my;
+            float t = m > 1 ? 1 : (m - 0.18f) / 0.82f, sp = 0.05f * t + 0.95f * t * sqrtf(t);
+            float ux = ps->lx / m, uy = ps->ly / m, v = W * 0.80f * sp * (map_hover() ? 0.45f : 1.0f) * dt;
+            mx += ux * v; my += uy * v;
+            /* at the edge the map moves instead of the pointer (the bar below is not for the pointer) */
+            float x0 = W * 0.06f, x1 = W * 0.94f, y0 = H * 0.10f, y1 = H * 0.88f, ex = 0, ey = 0;
+            if (mx < x0) { mx = x0; ex = ux < 0 ? ux : 0; } else if (mx > x1) { mx = x1; ex = ux > 0 ? ux : 0; }
+            if (my < y0) { my = y0; ey = uy < 0 ? -uy : 0; } else if (my > y1) { my = y1; ey = uy > 0 ? -uy : 0; }
+            map_pan(ex * sp * 1.4f, ey * sp * 1.4f, dt);
             wnx_input_moveto((int)mx, (int)my);
         } else moving = 0;
-        ps->lx = ps->ly = 0;
+        map_turn_zoom(ps->rx, ps->ry, dt);
+        map_homing(dt);
+        ps->lx = ps->ly = ps->rx = ps->ry = 0;
         if (step && !active && !bar && dir == 0) step = 0;     /* the bar is at the bottom: down, left, right reach it */
     }
     memset(&ps->b[PB_UP], 0, 4);
@@ -589,7 +661,7 @@ void wnx_uinav_pad(pad_state *ps, int menu, float dt, uint32_t now) {
     ps->b[PB_A] = 0;
     /* B: back */
     if (hit[PB_B] && !esc_n) {
-        if (is_map) { if (active) { active = 0; sel = 0; wnx_input_moveto((int)(W / 2), (int)(H * 0.45f)); } }
+        if (is_map) { if (active) { active = 0; sel = 0; wnx_input_moveto((int)(W / 2), (int)(H * 0.45f)); } else { map_home(); wnx_input_moveto((int)(W / 2), (int)(H * 0.45f)); } }
         else if (is_opt && done_btn) click_at(done_btn);     /* the options do not close with Escape */
         else if (!strcmp(scr, "11Menu_window")) { int n = back_choice(1); if (n < 0 && nit == 1) n = 0 /* a page with nothing but "Continue..." */; if (n >= 0 && !clk && !a_down) { click_at(it[n].w); reset_until = now + 1500; } }
         else if (!is_inv && strcmp(scr, "15Tactical_window") && back_choice(0) >= 0) { if (!clk && !a_down) click_at(it[back_choice(0)].w); }     /* some screens ignore Escape */
@@ -705,6 +777,11 @@ void wnx_uinav_cmd(void) {
         fprintf(f, "windows %d relative %d focus %llx mouse %.3f,%.3f aspect flags %d %d %d\n", (int)((e - b) / 8), wnx_input_relative(), (unsigned long long)r64(wm + 0x18),
                 rf(wm + 0x20), rf(wm + 0x24), *(uint8_t *)(uintptr_t)(wm + 0x4ea0), *(uint8_t *)(uintptr_t)(wm + 0x4ea1), *(uint8_t *)(uintptr_t)(wm + 0x4ea2));
         fprintf(f, "screen %s nav active %d map %d items %d sel %llx at %.0f,%.0f frame %d\n", screen_name(), active, is_map, nit, (unsigned long long)sel, sel_x, sel_y, fr_on);
+        if (is_map) {
+            uint64_t g = 0, m = map_cam(&g);
+            if (m) fprintf(f, "cam at %.2f,%.2f angle %.3f distance %.2f follow %d hover type %d id %d pointer %.0f,%.0f\n", rf(m + 0x43c), rf(m + 0x440), rf(m + 0x45c), rf(m + 0x464),
+                           (int)*(uint8_t *)(uintptr_t)(g + 0x748), (int)r32((uint64_t)(uintptr_t)S(0x19dcd30)), (int)r32((uint64_t)(uintptr_t)S(0x19dcd2c)), rf(wm + 0x20) * W, rf(wm + 0x24));
+        }
         fprintf(f, "orders on %d group %d line %d of %d\n", ord_on, ord_grp, ord_sel, ord_n);
         if (!strcmp(screen_name(), "16Inventory_window"))
             for (int i = 0; i < nit; i++) if (it[i].kind == K_SLOT) {
